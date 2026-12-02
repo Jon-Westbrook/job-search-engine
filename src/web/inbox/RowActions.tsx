@@ -1,9 +1,8 @@
 // The job actions shared by every list. Open listing is always there. The decisions depend on the
 // job's state, so the same buttons work in the Inbox, the Targets view, and Network.
-export type Decide = 'progress' | 'applied' | 'not_interested' | 'not_available' | 'bring_back' | 'reopen';
+export type Decide = 'applied' | 'not_interested' | 'not_available' | 'bring_back' | 'reopen';
 
 export const DECIDE_LABEL: Record<Decide, string> = {
-  progress: 'Progress',
   applied: 'Applied',
   not_interested: 'Not interested',
   not_available: 'Not available',
@@ -28,7 +27,7 @@ export function RowActions({ actions, done = [], count, onOpen, onDecide }: RowA
         Open listing
       </button>
       {actions.map((action) => (
-        <button key={action} type="button" className={action === 'progress' || action === 'applied' ? 'btn' : 'btn btn-dark'} data-row-button disabled={done.includes(action)} onClick={() => onDecide(action)}>
+        <button key={action} type="button" className={action === 'applied' ? 'btn' : 'btn btn-dark'} data-row-button disabled={done.includes(action)} onClick={() => onDecide(action)}>
           {DECIDE_LABEL[action]}
           {count > 1 ? ` ${count}` : ''}
         </button>

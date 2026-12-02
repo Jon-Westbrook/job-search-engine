@@ -4,7 +4,7 @@ import { migrate, openDatabase, type Db } from '../src/server/db/index.ts';
 import { parseLinkedInAlert } from '../src/server/ingest/linkedin.ts';
 import { upsertPosting } from '../src/server/ingest/store.ts';
 import { groupNewPostings } from '../src/server/grouping.ts';
-import { createApplication, updateApplicationStatus } from '../src/server/applications.ts';
+import { APPLICATION_STATUSES, createApplication, updateApplicationStatus } from '../src/server/applications.ts';
 import { listJobs } from '../src/server/jobs/read.ts';
 import { fixtureMessages } from './support/fixtures.ts';
 
@@ -22,44 +22,24 @@ function oneJob(): { db: Db; jobId: number } {
   return { db, jobId: job.id };
 }
 
-function progressed(db: Db, jobId: number, status: 'saved' | 'applied') {
-  const job = db.prepare('SELECT title, company FROM jobs WHERE id = ?').get(jobId) as { title: string; company: string };
-  return createApplication(db, { company: job.company, title: job.title, status }, 'progress', { jobId, nowIso: NOW });
-}
+test('application statuses contain outcomes only, without the retired Saved stage', () => {
+  assert.deepEqual(APPLICATION_STATUSES, ['applied', 'interviewing', 'rejected', 'offer']);
+});
 
-test('a progressed job is In Analysis, not Applied, and sits under Progressed', () => {
+test('application outcomes leave the Inbox queue and retain the original applied date', () => {
   const { db, jobId } = oneJob();
-  progressed(db, jobId, 'saved');
-  const item = listJobs(db, { filter: 'all', direct: 'any', sort: 'score' }).items[0]!;
-  assert.equal(item.applied, null);
-  assert.ok(item.in_analysis);
-  assert.equal(listJobs(db, { filter: 'progressed', direct: 'any', sort: 'score' }).items.length, 1);
-  assert.equal(listJobs(db, { filter: 'all', direct: 'any', sort: 'score' }).counts.progressed, 1);
+  const job = db.prepare('SELECT title, company, canonical_url FROM jobs WHERE id = ?').get(jobId) as { title: string; company: string; canonical_url: string };
+  const appId = createApplication(db, { company: job.company, title: job.title, source_url: job.canonical_url, status: 'applied' }, 'manual', { jobId, nowIso: LATER });
+  let item = listJobs(db, { filter: 'all', direct: 'any', sort: 'score' }).items[0]!;
+  assert.equal(item.applied?.status, 'applied');
   assert.equal(listJobs(db, { filter: 'undecided', direct: 'any', sort: 'score' }).items.length, 0);
-  db.close();
-});
 
-test('an application past Saved counts as Applied and keeps its date', () => {
-  const { db, jobId } = oneJob();
-  const appId = progressed(db, jobId, 'saved');
-  updateApplicationStatus(db, appId, 'applied', null, LATER);
-  const item = listJobs(db, { filter: 'progressed', direct: 'any', sort: 'score' }).items[0]!;
-  assert.ok(item.applied);
-  assert.equal(item.in_analysis, null);
-  assert.equal(item.applied.date, LATER, 'date recorded on first applied status');
   updateApplicationStatus(db, appId, 'interviewing', null, '2026-11-02T09:00:00.000Z');
-  const row = db.prepare('SELECT applied_at FROM applications WHERE id = ?').get(appId) as { applied_at: string };
-  assert.equal(row.applied_at, LATER, 'a later status change does not overwrite the date');
-  db.close();
-});
-
-test('moving back to Saved does not clear the recorded date', () => {
-  const { db, jobId } = oneJob();
-  const appId = progressed(db, jobId, 'saved');
-  updateApplicationStatus(db, appId, 'applied', null, LATER);
-  updateApplicationStatus(db, appId, 'saved', null, '2026-11-03T09:00:00.000Z');
-  const row = db.prepare('SELECT status, applied_at FROM applications WHERE id = ?').get(appId) as { status: string; applied_at: string };
-  assert.equal(row.status, 'saved');
+  item = listJobs(db, { filter: 'all', direct: 'any', sort: 'score' }).items[0]!;
+  assert.equal(item.applied?.status, 'interviewing');
+  assert.equal(item.applied?.date, LATER);
+  const row = db.prepare('SELECT applied_at, stage FROM applications WHERE id = ?').get(appId) as { applied_at: string; stage: string };
   assert.equal(row.applied_at, LATER);
+  assert.equal(row.stage, 'tracked');
   db.close();
 });

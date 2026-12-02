@@ -37,7 +37,7 @@ export function applyImport(db: Db, plan: PlanSummary, nowIso: string, aliases: 
 function insertRow(db: Db, row: PlannedRow, nowIso: string, aliases: Record<string, string>): void {
   const companyKey = normalizeCompany(row.company, aliases) ?? row.company.toLowerCase();
   const titleKey = normalizeTitle(row.title) ?? 'not recorded';
-  const stage = row.status === 'saved' ? 'analysis' : 'tracked';
+  const stage = 'tracked';
   const reasonText = row.reasons.length ? ` Needs review: ${row.reasons.join('; ')}.` : '';
   const notes = `Imported from the job-search log at ${row.source_path}, line ${row.source_line}.${row.raw_status ? ` Raw status: ${row.raw_status}.` : ''}${reasonText}`;
   const app = db

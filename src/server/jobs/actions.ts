@@ -90,19 +90,19 @@ export function overrideBlock(db: Db, jobId: number, reason: string, nowIso: str
   );
 }
 
-// Closed on LinkedIn: the application window has ended. Kept with its history. Not a block.
+// A confirmed closure is kept in history and removed from active results.
 export function closeJob(db: Db, jobId: number, reason: string, nowIso: string): void {
   const job = requireJob(db, jobId);
   if (job.closed_at) throw new ActionError(409, 'This job is already closed');
-  const why = reason.trim() || 'No longer accepting applications on LinkedIn';
-  db.prepare('UPDATE jobs SET closed_at = ?, closed_reason = ? WHERE id = ?').run(nowIso, why, jobId);
+  const why = reason.trim() || 'No longer available';
+  db.prepare(`UPDATE jobs SET closed_at = ?, closed_reason = ?, availability_status = 'closed' WHERE id = ?`).run(nowIso, why, jobId);
   db.prepare(`INSERT INTO job_events (job_id, type, payload, created_at) VALUES (?, 'closed', ?, ?)`).run(jobId, JSON.stringify({ reason: why }), nowIso);
 }
 
 export function reopenJob(db: Db, jobId: number, nowIso: string, relistedAt: string | null = null): void {
   const job = requireJob(db, jobId);
   if (!job.closed_at) throw new ActionError(409, 'This job is not closed');
-  db.prepare('UPDATE jobs SET closed_at = NULL, closed_reason = NULL WHERE id = ?').run(jobId);
+  db.prepare(`UPDATE jobs SET closed_at = NULL, closed_reason = NULL, availability_status = 'unknown', availability_checked_at = NULL WHERE id = ?`).run(jobId);
   db.prepare(`INSERT INTO job_events (job_id, type, payload, created_at) VALUES (?, 'reopened', ?, ?)`).run(
     jobId,
     JSON.stringify({ relisted_at: relistedAt }),
@@ -228,4 +228,3 @@ function postingRow(db: Db, postingId: number): PostingRow {
   if (!row) throw new ActionError(404, 'Listing not found');
   return row;
 }
-

@@ -455,6 +455,24 @@ tbody tr.sel .tg.dir {
   border-color: var(--brick);
 }
 
+.tg.availability-green {
+  background: #173f32;
+  color: #b9f3d3;
+  border-color: #57bd8b;
+}
+
+.tg.availability-yel {
+  background: transparent;
+  color: var(--clay);
+  border-color: var(--clay);
+}
+
+.tg.availability-red {
+  background: var(--ground);
+  color: var(--cream);
+  border-color: var(--brick);
+}
+
 .fb {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1190,7 +1208,15 @@ textarea {
 
   .bar-r {
     margin-left: auto;
-    padding: 0 12px;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .bar-r .btn {
+    min-height: 40px;
+    padding: 9px 8px;
+    font-size: 11px;
+    box-shadow: 2px 2px 0 var(--cream);
   }
 
   .bottom-nav {

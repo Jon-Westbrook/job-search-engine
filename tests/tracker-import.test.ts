@@ -102,16 +102,13 @@ test('the snapshot keeps structured fields only: no narrative, no contact names'
 
 test('the plan maps applications, marks uncertain rows, and never invents a date', () => {
   const plan = planFromSnapshot(buildSnapshot(makeLog(), 'now'));
-  assert.equal(plan.applications_in_log, 3);
-  assert.equal(plan.counts.skipped_non_application, 1, 'interview entries are not tracker records');
+  assert.equal(plan.applications_in_log, 2);
+  assert.equal(plan.counts.skipped_non_application, 2, 'interview entries and retired saved pipeline states are excluded');
   const exact = plan.rows.find((r) => r.company === 'Example Co');
   assert.equal(exact?.status, 'applied');
   assert.equal(exact?.uncertain, false);
   assert.equal(exact?.applied_at, '2026-10-01');
-  const generic = plan.rows.find((r) => r.company === 'Sample Labs');
-  assert.equal(generic?.title, 'Not recorded');
-  assert.equal(generic?.uncertain, true);
-  assert.equal(generic?.applied_at, '2026-10-05', 'an approximate date is kept but flagged');
+  assert.equal(plan.rows.some((r) => r.company === 'Sample Labs'), false, 'legacy in-progress is not an application outcome');
   const undated = plan.rows.find((r) => r.company === 'Widget Works');
   assert.equal(undated?.applied_at, null, 'an unknown date stays null');
   assert.equal(undated?.status, 'interviewing');
@@ -124,20 +121,18 @@ test('import writes the rows once, a re-run adds nothing, and the log is never m
   const db = freshDb();
   const plan = planFromSnapshot(buildSnapshot(dir, 'now'));
   const first = applyImport(db, plan, '2026-10-28T20:00:00.000Z');
-  assert.equal(first.inserted, 3);
-  assert.equal(first.uncertain, 2);
+  assert.equal(first.inserted, 2);
+  assert.equal(first.uncertain, 1);
   const second = applyImport(db, plan, '2026-10-28T21:00:00.000Z');
   assert.equal(second.inserted, 0);
-  assert.equal(second.skipped_already_imported, 3);
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM applications').get() as { n: number }).n, 3);
-  const imp = db.prepare("SELECT source_path, source_line, status FROM imports WHERE source_path LIKE 'entries/2026-10-05%'").get() as { source_path: string; source_line: number; status: string };
-  assert.equal(imp.status, 'uncertain');
-  assert.equal(imp.source_line, 2);
+  assert.equal(second.skipped_already_imported, 2);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM applications').get() as { n: number }).n, 2);
+  assert.equal(db.prepare("SELECT 1 FROM imports WHERE source_path LIKE 'entries/2026-10-05%'").get(), undefined);
   assert.equal(treeHash(dir), before, 'the log was not modified');
   db.close();
 });
 
-test('an imported application matches a listing on company and title, so Progress needs a reason', () => {
+test('an imported application matches a listing on company and title', () => {
   const dir = makeLog();
   const db = freshDb();
   applyImport(db, planFromSnapshot(buildSnapshot(dir, 'now')), '2026-10-28T20:00:00.000Z');

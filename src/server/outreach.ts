@@ -5,7 +5,7 @@ import { personKey } from '../shared/person.ts';
 import type { OutreachRecord } from '../shared/types.ts';
 
 // Messages sent to people about a role. The app never sends or reads LinkedIn; the owner marks
-// each step by hand. A record is never deleted: a dropped one stays visible in the Follow-up tab.
+// each step by hand. Dropped outreach remains available as a contact record.
 
 export type OutreachAction = 'followed_up' | 'replied' | 'referred' | 'dropped';
 const ACTIONS: OutreachAction[] = ['followed_up', 'replied', 'referred', 'dropped'];

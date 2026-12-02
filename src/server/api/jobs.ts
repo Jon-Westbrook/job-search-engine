@@ -3,11 +3,10 @@ import type { Db } from '../db/index.ts';
 import type { Logger } from '../log.ts';
 import { HttpError, type Router, type RouteHandler, sendJson } from '../http/router.ts';
 import { ActionError, blockJob, closeJob, mergeJobs, openListing, reopenJob, overrideBlock, setDescription, setVerdict, splitPosting, undoBlock } from '../jobs/actions.ts';
-import { jobDetail, listJobs, loadItems, stats, type Filter } from '../jobs/read.ts';
-import { decisionResults } from '../jobs/results.ts';
-import { ProgressBlocked, progressJob, createApplication, findApplicationMatch, updateApplicationStatus, APPLICATION_STATUSES, type ApplicationStatus } from '../applications.ts';
+import { jobDetail, listJobs, stats, type Filter } from '../jobs/read.ts';
+import { createApplication, updateApplicationStatus, APPLICATION_STATUSES, type ApplicationStatus } from '../applications.ts';
 import { saveViews, savedViews, validateViews } from '../saved-views.ts';
-import { BATCH_ACTIONS, decide, progressOne, type BatchAction, type DecisionContext } from '../jobs/decisions.ts';
+import { BATCH_ACTIONS, decide, type BatchAction, type DecisionContext } from '../jobs/decisions.ts';
 import { ContactError, createContact } from '../contacts.ts';
 import { buildNetwork } from '../network.ts';
 import { listOutreach, recordOutreach, updateOutreach } from '../outreach.ts';
@@ -17,6 +16,7 @@ import { normalizeCompany } from '../normalize/keys.ts';
 import { loadSnapshot } from '../tracker/import-plan.ts';
 import { planFromSnapshot } from '../tracker/import-plan.ts';
 import { applyImport } from '../tracker/import-apply.ts';
+import { refreshAvailability } from '../jobs/availability.ts';
 
 export interface JobsApiDeps {
   db: Db;
@@ -39,10 +39,6 @@ function guard(fn: RouteHandler): RouteHandler {
     } catch (err) {
       if (err instanceof ActionError) throw new HttpError(err.status, err.message, 'action_failed');
       if (err instanceof ContactError || err instanceof WeightError) throw new HttpError(400, err.message, 'bad_request');
-      if (err instanceof ProgressBlocked) {
-        sendJson(ctx.res, 409, { error: 'already_applied', message: err.message, match: err.match });
-        return;
-      }
       throw err;
     }
   };
@@ -54,7 +50,7 @@ function jobId(params: Record<string, string>): number {
   return id;
 }
 
-const FILTERS: Filter[] = ['all', 'undecided', 'good', 'review', 'progressed', 'not_interested', 'not_available', 'blocked', 'targets'];
+const FILTERS: Filter[] = ['all', 'undecided', 'good', 'review', 'not_interested', 'not_available', 'blocked', 'targets'];
 const SORTS = ['score', 'age', 'pay', 'confidence', 'targets'] as const;
 
 export function registerJobRoutes(router: Router, deps: JobsApiDeps): void {
@@ -75,11 +71,9 @@ export function registerJobRoutes(router: Router, deps: JobsApiDeps): void {
     sendJson(res, 200, stats(db, deps.lastRefreshAt()));
   });
 
-  // Loaded only when the Results section is opened, since it reads every job.
-  router.get('/results', ({ res }) => {
-    const opened = new Set((db.prepare(`SELECT DISTINCT job_id FROM job_events WHERE type = 'listing_opened'`).all() as Array<{ job_id: number }>).map((r) => r.job_id));
-    sendJson(res, 200, decisionResults(loadItems(db), opened));
-  });
+  router.post('/availability/refresh', guard(async ({ res }) => {
+    sendJson(res, 200, await refreshAvailability(db, nowIso()));
+  }));
 
   router.get('/jobs/:id', ({ res, params }) => {
     const detail = jobDetail(db, jobId(params));
@@ -94,12 +88,6 @@ export function registerJobRoutes(router: Router, deps: JobsApiDeps): void {
   }));
 
   const ctx: DecisionContext = { db, nowIso, scoreVersionOf: deps.scoreVersionOf, aliases: deps.aliases };
-
-  router.post('/jobs/:id/progress', guard(async ({ res, params, json }) => {
-    const body = await json<{ reason?: string | null }>().catch(() => ({} as { reason?: string | null }));
-    const out = progressOne(ctx, jobId(params), body.reason ?? null);
-    sendJson(res, 200, { application_id: out.applicationId, stage: 'analysis', button: 'Saved to Analysis' });
-  }));
 
   // One request for a whole selection. Each job is checked on its own, so one that cannot change does not stop the rest.
   router.post('/jobs/batch', guard(async ({ res, json }) => {
@@ -231,7 +219,7 @@ export function registerJobRoutes(router: Router, deps: JobsApiDeps): void {
 
   router.post('/applications', guard(async ({ res, json }) => {
     const body = await json<{ company?: string; title?: string; source_url?: string | null; status?: string; applied_at?: string | null; source_channel?: string | null; notes?: string | null }>();
-    const status = (body.status ?? 'saved') as ApplicationStatus;
+    const status = (body.status ?? 'applied') as ApplicationStatus;
     if (!(APPLICATION_STATUSES as readonly string[]).includes(status)) throw new HttpError(400, 'Unknown status', 'bad_request');
     const id = createApplication(
       db,

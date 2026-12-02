@@ -1,6 +1,6 @@
 # AUTOJOB (job-search-engine)
 
-Local-first triage for LinkedIn job alerts. The app reads alert emails through a read-only Gmail wrapper, groups duplicate listings, scores each job with explainable rules, and shows a ranked Inbox. You record a verdict, open the listing, block a job, or progress it to a saved application. AUTOJOB is a placeholder name. It lives in one constant (`src/shared/app.ts`).
+Local-first triage for job listings. The app reads LinkedIn alert emails through a read-only Gmail wrapper, adds selected public job feeds, groups duplicate listings, scores each job with explainable rules, and shows a ranked Inbox. Inbox decisions are Applied, Not interested, or Not available; availability is green only when recently verified open, yellow when stale or unknown, and red when confirmed closed. AUTOJOB is a placeholder name. It lives in one constant (`src/shared/app.ts`).
 
 Status: Phase 1A, in build. Single user. No accounts, no login screen. Served only on a private network.
 
@@ -9,7 +9,7 @@ Status: Phase 1A, in build. Single user. No accounts, no login screen. Served on
 - It never requests `linkedin.com`. "Open listing" opens the stored URL in a new tab only when you click it.
 - It never applies, fills forms, or sends email.
 - It never modifies Gmail. It never labels, archives, trashes, or marks messages read.
-- It never refreshes on launch or on a timer. Refresh is manual.
+- It never refreshes on launch or on a timer. Fetch and availability Refresh are manual.
 - Verdicts never change scores or weights. Weights are edited by hand and each edit creates a new version.
 
 ## Architecture
@@ -59,7 +59,7 @@ Secrets such as the Gog keyring password are read from the environment only. The
 
 ## Tracker import (optional)
 
-The Tracker can import applications from a private job-search log. The app never writes to the log.
+The Tracker keeps real application outcomes and can import them from a private job-search log. Retired planned/draft/saved pipeline entries are excluded. The app never writes to the log.
 
 1. On the machine that holds the log, make a snapshot. The snapshot keeps structured fields only and no narrative text or contact names:
 

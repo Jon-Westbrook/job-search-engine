@@ -2,8 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { normalizeCompany, normalizeTitle } from '../normalize/keys.ts';
 import { SNAPSHOT_SCHEMA, snapshotHash, type Snapshot, type SnapshotEntry } from './log-snapshot.ts';
 
-// Status mapping (brief section 12.3). Unknown or unclear statuses are kept as saved and
-// marked uncertain, with the raw value in the note. Nothing is guessed silently.
+// Map only application outcomes. Legacy pipeline states and unmapped statuses are omitted.
 export const STATUS_MAP: Record<string, { status: 'saved' | 'applied' | 'interviewing' | 'rejected' | 'offer'; uncertain: boolean }> = {
   planned: { status: 'saved', uncertain: false },
   draft_completed: { status: 'saved', uncertain: false },
@@ -50,8 +49,8 @@ export interface PlanSummary {
   counts: { ok: number; uncertain: number; skipped_non_application: number };
 }
 
-// Only type "application" entries become tracker records in Phase 1A. Other types are
-// counted and left out. Interviews and follow-ups can feed later phases.
+// Only real application outcomes become tracker records. Planned, draft, and open pipeline
+// states belong to the retired Saved/Analysis workflow and are intentionally excluded.
 export function planFromSnapshot(snapshot: Snapshot): PlanSummary {
   if (snapshot.schema !== SNAPSHOT_SCHEMA) throw new Error('The log snapshot has an unknown schema');
   const rows: PlannedRow[] = [];
@@ -61,7 +60,12 @@ export function planFromSnapshot(snapshot: Snapshot): PlanSummary {
       skipped++;
       continue;
     }
-    rows.push(planRow(entry));
+    const row = planRow(entry);
+    if (row.status === 'saved') {
+      skipped++;
+      continue;
+    }
+    rows.push(row);
   }
   const uncertain = rows.filter((r) => r.uncertain).length;
   return { applications_in_log: rows.length, rows, counts: { ok: rows.length - uncertain, uncertain, skipped_non_application: skipped } };

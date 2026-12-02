@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api.ts';
 import { shortDate } from '../format.ts';
 
-const STATUSES = ['saved', 'applied', 'interviewing', 'rejected', 'offer'] as const;
+const STATUSES = ['applied', 'interviewing', 'rejected', 'offer'] as const;
 type Status = (typeof STATUSES)[number];
 
 interface AppRow {
@@ -15,7 +15,7 @@ interface AppRow {
   applied_at: string | null;
   source_channel: string | null;
   notes: string | null;
-  origin: 'manual' | 'import' | 'progress';
+  origin: 'manual' | 'import';
   import_status: 'ok' | 'uncertain' | null;
 }
 
@@ -24,7 +24,7 @@ interface PlanRow {
   company: string;
   title: string;
   applied_at: string | null;
-  status: Status;
+  status: Status | 'saved';
   raw_status: string | null;
   uncertain: boolean;
   reasons: string[];
@@ -45,7 +45,7 @@ export function Tracker(props: { onNotice: (m: string) => void }) {
   const [status, setStatus] = useState<'' | Status>('');
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
-  const [form, setForm] = useState({ company: '', title: '', source_url: '', status: 'saved' as Status, applied_at: '', notes: '' });
+  const [form, setForm] = useState({ company: '', title: '', source_url: '', status: 'applied' as Status, applied_at: '', notes: '' });
 
   const load = useCallback(async () => {
     try {
@@ -91,7 +91,7 @@ export function Tracker(props: { onNotice: (m: string) => void }) {
         applied_at: form.applied_at.trim() || null,
         notes: form.notes.trim() || null,
       });
-      setForm({ company: '', title: '', source_url: '', status: 'saved', applied_at: '', notes: '' });
+      setForm({ company: '', title: '', source_url: '', status: 'applied', applied_at: '', notes: '' });
       props.onNotice('Application added.');
       await load();
     } catch (err) {
@@ -157,8 +157,7 @@ export function Tracker(props: { onNotice: (m: string) => void }) {
                       {r.applied_at ? ` / applied ${shortDate(r.applied_at)}` : ' / date not recorded'}
                     </p>
                     <div className="tags">
-                      <span className="tg">{r.origin === 'import' ? 'Imported' : r.origin === 'progress' ? 'From Inbox' : 'Added by hand'}</span>
-                      {r.status === 'saved' && <span className="tg">In Analysis, not applied</span>}
+                      <span className="tg">{r.origin === 'import' ? 'Imported' : 'Added by hand'}</span>
                       {r.import_status === 'uncertain' && <span className="tg yel">Uncertain, needs review</span>}
                       {r.source_channel && <span className="tg">{r.source_channel}</span>}
                     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api.ts';
-import type { DirectFilter, Filter, JobListItem, JobsResponse, RefreshStatus, ResultRow, ResultsResponse, SavedView } from '../../shared/types.ts';
+import type { DirectFilter, Filter, JobListItem, JobsResponse, RefreshStatus, SavedView } from '../../shared/types.ts';
 import { clock } from '../format.ts';
 import { RefreshDialog } from './RefreshDialog.tsx';
 import { JobList, SORT_KEYS, defaultDir, matchesSearch, sortJobs, type SortKey, type SortState } from './JobList.tsx';
@@ -12,7 +12,6 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: 'undecided', label: 'Undecided' },
   { key: 'good', label: 'Good fit' },
   { key: 'targets', label: 'Targets' },
-  { key: 'progressed', label: 'Progressed' },
   { key: 'not_interested', label: 'Not interested' },
   { key: 'not_available', label: 'Not available' },
 ];
@@ -52,7 +51,6 @@ export function Inbox(props: {
   const [query, setQuery] = useState('');
   const [data, setData] = useState<JobsResponse | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [results, setResults] = useState<ResultsResponse | null>(null);
   const [views, setViews] = useState<SavedView[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [shown, setShown] = useState(CHUNK);
@@ -159,15 +157,6 @@ export function Inbox(props: {
     await api.post('refresh/cancel', {}).catch(() => undefined);
   };
 
-  const startRefresh = async () => {
-    try {
-      await api.post('refresh', {});
-      await pollRefresh();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'The refresh did not start.');
-    }
-  };
-
   const sorted = useMemo(() => sortJobs((data?.items ?? []).filter((j) => matchesSearch(j, query)), sort), [data, sort, query]);
   const visible = sorted.slice(0, shown);
 
@@ -232,13 +221,6 @@ export function Inbox(props: {
     setQuery(v.q);
   };
 
-  const loadResults = () => {
-    api
-      .get<ResultsResponse>('results')
-      .then(setResults)
-      .catch(() => undefined);
-  };
-
   const lastRefreshText = status?.completed_at ? clock(status.completed_at) : null;
   const counts: Partial<Record<Filter, number>> = data?.counts ?? {};
   const filtersOn = filter !== 'undecided' || direct !== 'any' || query !== '';
@@ -281,9 +263,6 @@ export function Inbox(props: {
           <div className="row-actions">
             <button type="button" className="btn btn-dark" onClick={exportFile} disabled={busy}>
               Export JSON
-            </button>
-            <button type="button" className="btn" onClick={startRefresh} disabled={running}>
-              {running ? 'Refreshing' : 'Refresh now'}
             </button>
           </div>
         </div>
@@ -434,60 +413,10 @@ export function Inbox(props: {
         )}
       </div>
 
-      <details
-        className="results"
-        onToggle={(e) => {
-          if (e.currentTarget.open) loadResults();
-        }}
-      >
-        <summary>Your decisions</summary>
-        {results && (
-          <>
-            <ResultsTable title="Channel" rows={results.by_channel} />
-            <ResultsTable title="Score" rows={results.by_band} />
-          </>
-        )}
-      </details>
-
       {running && !dialogHidden && (
         <RefreshDialog progress={status?.progress ?? null} onHide={() => setDialogHidden(true)} onCancel={cancelRefresh} cancelling={cancelling} />
       )}
 
-      <footer className="foot">
-        <p>Nothing refreshes itself.</p>
-        <p>You press the button.</p>
-      </footer>
     </section>
-  );
-}
-
-function ResultsTable(props: { title: string; rows: ResultRow[] }) {
-  return (
-    <div className="list">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{props.title}</th>
-            <th scope="col">Undecided</th>
-            <th scope="col">Progressed</th>
-            <th scope="col">Not interested</th>
-            <th scope="col">Not available</th>
-            <th scope="col">Opened</th>
-          </tr>
-        </thead>
-        <tbody>
-          {props.rows.map((r) => (
-            <tr key={r.key}>
-              <td>{r.label}</td>
-              <td>{r.undecided}</td>
-              <td>{r.progressed}</td>
-              <td>{r.not_interested}</td>
-              <td>{r.not_available}</td>
-              <td>{r.opened}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

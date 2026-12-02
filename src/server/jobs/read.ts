@@ -33,6 +33,8 @@ export interface JobRow {
   rule_overridden_at: string | null;
   closed_at: string | null;
   closed_reason: string | null;
+  availability_status: 'unknown' | 'open' | 'closed';
+  availability_checked_at: string | null;
   target_name: string | null;
   first_seen: string;
   last_seen: string;
@@ -60,7 +62,7 @@ latest_verdict AS (
 )
 SELECT j.id, j.title, j.company, j.location, j.arrangement, j.posted_at, j.comp_min, j.comp_max, j.comp_period,
        j.comp_currency, j.comp_annualized, j.canonical_url, j.company_key, j.title_key, j.blocked_at, j.blocked_reason,
-       j.rule_blocked, j.rule_block_evidence, j.rule_overridden_at, j.closed_at, j.closed_reason, j.first_seen, j.last_seen,
+        j.rule_blocked, j.rule_block_evidence, j.rule_overridden_at, j.closed_at, j.closed_reason, j.availability_status, j.availability_checked_at, j.first_seen, j.last_seen,
        tg.name AS target_name,
        lr.id AS run_id, lr.score, lr.confidence, lr.mode, lr.flags, lr.missing, lr.created_at AS scored_at,
        wp.version AS weight_version,
@@ -170,12 +172,13 @@ function toItem(db: Db, row: JobRow, channels: SourceChannel[]): JobListItem {
     missing,
     blocked: blockedAt ? { at: blockedAt, reason: row.blocked_reason ?? '' } : null,
     closed: row.closed_at ? { at: row.closed_at, reason: row.closed_reason ?? '' } : null,
+    availability_status: row.availability_status,
+    availability_checked_at: row.availability_checked_at,
     target: row.target_name,
     asked: askedText(db, row.id),
     rule_blocked: row.rule_blocked === 1,
-    // Only a status past Saved counts as applied. A progressed job is Saved and shows In Analysis.
+    // Only a real application outcome counts as applied.
     applied: match && APPLIED_STATUSES.has(match.status) ? { date: match.applied_at, reason: match.reason, status: match.status } : null,
-    in_analysis: match && match.status === 'saved' ? { reason: match.reason } : null,
     possible_duplicate: weakMatchesFor(db, row.id).length > 0,
     source_count: row.source_count,
     first_seen: row.first_seen,
@@ -202,7 +205,7 @@ export interface ListOptions {
 
 export function listJobs(db: Db, opts: ListOptions): { items: JobListItem[]; counts: Record<Filter, number> } {
   const all = loadItems(db);
-  // Open means not blocked, not rule-blocked, and not closed on LinkedIn.
+  // Open means not blocked, not rule-blocked, and not confirmed closed.
   const open = (j: JobListItem) => !j.blocked && !j.rule_blocked && !j.closed;
   // The queue is the jobs with no decision yet. Progressing, not available, and not interested all leave it.
   const queued = (j: JobListItem) => open(j) && decisionOf(j) === 'undecided';
@@ -211,7 +214,6 @@ export function listJobs(db: Db, opts: ListOptions): { items: JobListItem[]; cou
     undecided: all.filter(queued).length,
     good: all.filter((j) => queued(j) && j.band === 'good').length,
     review: all.filter((j) => queued(j) && j.band === 'review').length,
-    progressed: all.filter((j) => decisionOf(j) === 'progressed').length,
     not_interested: all.filter((j) => decisionOf(j) === 'not_interested').length,
     not_available: all.filter((j) => decisionOf(j) === 'not_available').length,
     blocked: all.filter((j) => j.band === 'blocked').length,
@@ -222,7 +224,6 @@ export function listJobs(db: Db, opts: ListOptions): { items: JobListItem[]; cou
     if (opts.filter === 'undecided') return queued(j);
     if (opts.filter === 'good') return queued(j) && j.band === 'good';
     if (opts.filter === 'review') return queued(j) && j.band === 'review';
-    if (opts.filter === 'progressed') return decisionOf(j) === 'progressed';
     if (opts.filter === 'not_interested') return decisionOf(j) === 'not_interested';
     if (opts.filter === 'not_available') return decisionOf(j) === 'not_available';
     if (opts.filter === 'targets') return queued(j) && Boolean(j.target);

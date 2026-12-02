@@ -7,6 +7,7 @@ import { postedText, shortDate } from '../format.ts';
 import { useSmallScreen } from '../hooks.ts';
 import { RowActions, type Decide } from '../inbox/RowActions.tsx';
 import { DONE, openListing, sendDecision } from '../inbox/useJobDecisions.ts';
+import { availabilitySignal } from '../availability.ts';
 
 // Everyone you know, grouped by company, with the open jobs there ranked by score. Pick a person from
 // the list and a role, and the draft is always open. Copy and open LinkedIn, then mark it sent. You
@@ -24,6 +25,7 @@ const RELATIONSHIP: Record<string, string> = {
 
 interface Props {
   onNotice: (message: string) => void;
+  refreshSignal: number;
 }
 
 // What the draft for a company currently says: who it goes to, which role, and any text you edited.
@@ -33,7 +35,7 @@ interface Pick {
   text?: string;
 }
 
-export function Network({ onNotice }: Props) {
+export function Network({ onNotice, refreshSignal }: Props) {
   const small = useSmallScreen();
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
   const [me, setMe] = useState<OwnerMessage>({});
@@ -52,7 +54,7 @@ export function Network({ onNotice }: Props) {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [refreshSignal]);
 
   // The line leaves the list at once. The company's next job fills the gap when the list reloads.
   async function decide(job: NetworkJob, action: Decide) {
@@ -195,7 +197,7 @@ function lastRecord(row: NetworkRow, personKey: string): OutreachRecord | undefi
 function statusLine(record: OutreachRecord): string {
   if (record.status === 'replied') return `They replied.`;
   if (record.status === 'referred') return `They offered a referral.`;
-  if (record.due) return `Asked ${shortDate(record.sent_at)}. Follow-up due. See the Follow-up tab.`;
+  if (record.due) return `Asked ${shortDate(record.sent_at)}. Follow-up due.`;
   return `Asked ${shortDate(record.sent_at)}, waiting for a reply.`;
 }
 
@@ -204,8 +206,9 @@ function messageFor(row: NetworkRow, personIndex: number, job: NetworkJob | null
   return draftMessage(person?.name ?? '', row.company, job ? { title: job.title, url: job.url } : null, me);
 }
 
-// Open listing, Not available, and Applied. Applied stays visible but is disabled once the job has it.
+// Keep job decisions aligned with Inbox; the shared actions component owns their labels and order.
 function JobLine({ job, records, onOpen, onDecide }: { job: NetworkJob; records: OutreachRecord[]; onOpen: () => void; onDecide: (action: Decide) => void }) {
+  const availability = availabilitySignal(job);
   return (
     <li>
       <span className="network-job-title">{job.title}</span>
@@ -213,7 +216,8 @@ function JobLine({ job, records, onOpen, onDecide }: { job: NetworkJob; records:
         {job.location ?? 'Location not stated'} / {postedText({ posted_at: job.posted_at, posted_estimated: job.posted_estimated })}
       </span>
       <span className="tg">{job.score === null ? 'not scored' : `score ${job.score}`}</span>
-      <RowActions actions={['not_available', 'applied']} done={job.applied ? ['applied'] : []} count={0} onOpen={onOpen} onDecide={onDecide} />
+      <span className={`tg availability-${availability.tone}`} aria-label={`Availability: ${availability.label}`}>{availability.label}</span>
+      <RowActions actions={['not_available', 'applied', 'not_interested']} done={job.applied ? ['applied'] : []} count={0} onOpen={onOpen} onDecide={onDecide} />
       {records.map((r) => (
         <span key={r.id} className={`tg ${r.status === 'replied' || r.status === 'referred' ? 'dir' : r.due ? 'red' : 'yel'}`}>
           {r.status === 'replied' ? `${r.person_name} replied` : r.status === 'referred' ? `${r.person_name} referred` : r.due ? `Follow up ${r.person_name}` : `Asked ${r.person_name}`}

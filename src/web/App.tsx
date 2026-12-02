@@ -1,27 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { APP_NAME } from '../shared/app.ts';
 import type { RefreshStatus } from '../shared/types.ts';
+import { api, ApiError } from './api.ts';
 import { Inbox } from './inbox/Inbox.tsx';
 import { SetupDialog } from './setup/SetupDialog.tsx';
 import { WeightsDialog } from './settings/Weights.tsx';
 import { Tracker } from './tracker/Tracker.tsx';
 import { Network } from './network/Network.tsx';
-import { FollowUp } from './followup/FollowUp.tsx';
 
-type Tab = 'inbox' | 'network' | 'followup' | 'analysis' | 'submit' | 'tracker';
+type Tab = 'inbox' | 'network' | 'tracker';
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'inbox', label: 'Inbox' },
   { key: 'network', label: 'Network' },
-  { key: 'followup', label: 'Follow-up' },
-  { key: 'analysis', label: 'Analysis' },
-  { key: 'submit', label: 'Submit' },
   { key: 'tracker', label: 'Tracker' },
 ];
-
-const PLACEHOLDER: Record<'analysis' | 'submit', string> = {
-  analysis: 'Progressed jobs wait here as Saved in the Tracker. Tailoring and cover letters are not built yet.',
-  submit: 'Applying happens on the employer site. Then set the status to Applied in the Tracker.',
-};
 
 export function App() {
   const [tab, setTab] = useState<Tab>('inbox');
@@ -30,6 +22,8 @@ export function App() {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [status, setStatus] = useState<RefreshStatus | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const flash = useCallback((message: string) => {
     setNotice(message);
@@ -39,6 +33,43 @@ export function App() {
   const gmailErrors = [status?.last_error ?? '', ...(status?.last?.errors ?? []).map((e) => e.error)].join(' ');
   const gmailNeedsAttention = /gog|gmail|token|keyring/i.test(gmailErrors) && /(failed|token|keyring|auth)/i.test(gmailErrors);
   const aiNeedsAttention = status?.scoring?.ai_available === false;
+
+  useEffect(() => {
+    if (!fetching) return;
+    const timer = window.setInterval(() => {
+      void api.get<RefreshStatus>('refresh').then((next) => {
+        setStatus(next);
+        if (!next.running) {
+          setFetching(false);
+          setRefreshSignal((n) => n + 1);
+          flash(`Fetch complete. ${next.last?.counts.inserted ?? 0} new postings; ${next.scoring?.scored ?? 0} scored.`);
+        }
+      }).catch(() => undefined);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [fetching, flash]);
+
+  const fetchJobs = async () => {
+    try {
+      await api.post('refresh');
+      setFetching(true);
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : 'Fetch could not start.');
+    }
+  };
+
+  const refreshAvailability = async () => {
+    setChecking(true);
+    try {
+      const result = await api.post<{ checked: number; open: number; closed: number; uncertain: number; skipped: number }>('availability/refresh');
+      setRefreshSignal((n) => n + 1);
+      flash(`Availability refreshed: ${result.open} open, ${result.closed} closed, ${result.uncertain + result.skipped} need review.`);
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : 'Availability refresh failed.');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   return (
     <div className="app">
@@ -52,6 +83,12 @@ export function App() {
           ))}
         </nav>
         <div className="bar-r">
+          <button type="button" className="btn" onClick={fetchJobs} disabled={fetching || Boolean(status?.running)}>
+            {fetching || status?.running ? 'Fetching…' : 'Fetch'}
+          </button>
+          <button type="button" className="btn btn-dark" onClick={refreshAvailability} disabled={checking || fetching || Boolean(status?.running)}>
+            {checking ? 'Refreshing…' : 'Refresh'}
+          </button>
           <button type="button" className="btn btn-dark" onClick={() => setSetupOpen(true)}>
             Setup
           </button>
@@ -70,16 +107,9 @@ export function App() {
             aiNeedsAttention={aiNeedsAttention}
           />
         ) : tab === 'network' ? (
-          <Network onNotice={flash} />
-        ) : tab === 'followup' ? (
-          <FollowUp onNotice={flash} />
-        ) : tab === 'tracker' ? (
-          <Tracker onNotice={flash} />
+          <Network onNotice={flash} refreshSignal={refreshSignal} />
         ) : (
-          <section className="placeholder" aria-label={TABS.find((t) => t.key === tab)?.label}>
-            <h1 className="title">{TABS.find((t) => t.key === tab)?.label}</h1>
-            <p className="empty">{PLACEHOLDER[tab]}</p>
-          </section>
+          <Tracker onNotice={flash} />
         )}
       </main>
 

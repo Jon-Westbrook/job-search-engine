@@ -36,7 +36,7 @@ test('a closed job leaves All and shows under Closed, with its history kept', ()
   assert.equal(after.counts.not_available, 1);
   const closed = listJobs(db, { filter: 'not_available', direct: 'any', sort: 'score' });
   assert.equal(closed.items.length, 1);
-  assert.match(closed.items[0]?.closed?.reason ?? '', /No longer accepting/);
+  assert.match(closed.items[0]?.closed?.reason ?? '', /No longer available/);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM job_events WHERE job_id = ? AND type = 'closed'").get(jobId) as { n: number }).n, 1);
   db.close();
 });

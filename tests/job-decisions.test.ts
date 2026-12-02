@@ -22,7 +22,7 @@ function setup(): { db: Db; jobId: number; ctx: DecisionContext } {
   return { db, jobId: job.id, ctx };
 }
 
-test('Applied on a job never progressed saves it and marks it applied in one step, and a repeat changes nothing', () => {
+test('Applied creates one application outcome, and a repeat changes nothing', () => {
   const { db, jobId, ctx } = setup();
   markApplied(ctx, jobId);
   const item = listJobs(db, { filter: 'all', direct: 'any', sort: 'score' }).items.find((j) => j.id === jobId)!;

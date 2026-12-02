@@ -2,7 +2,6 @@ import { api } from '../api.ts';
 import type { Decide } from './RowActions.tsx';
 
 export const DONE: Record<Decide, string> = {
-  progress: 'saved to Analysis',
   applied: 'marked applied',
   not_interested: 'marked not interested',
   not_available: 'marked not available',

@@ -5,7 +5,7 @@ import { parseLinkedInAlert } from '../src/server/ingest/linkedin.ts';
 import { upsertPosting } from '../src/server/ingest/store.ts';
 import { groupNewPostings, weakMatchesFor } from '../src/server/grouping.ts';
 import { blockJob, groupPostingInto, mergeJobs, overrideBlock, setDescription, setVerdict, splitPosting, undoBlock, ActionError } from '../src/server/jobs/actions.ts';
-import { findApplicationMatch, createApplication, progressJob, ProgressBlocked } from '../src/server/applications.ts';
+import { findApplicationMatch, createApplication } from '../src/server/applications.ts';
 import { normalizeCompany, normalizeTitle } from '../src/server/normalize/keys.ts';
 import { fixtureMessages } from './support/fixtures.ts';
 
@@ -151,7 +151,7 @@ test('verdicts are feedback only: they never touch a score or weight', () => {
   db.close();
 });
 
-test('an application with the same company and title is found, and Progress needs a reason', () => {
+test('an application with the same company and title is found without duplicate pipeline records', () => {
   const db = freshDb();
   ingest(db, 'digest-with-pay');
   groupNewPostings(db, {}, NOW);
@@ -163,11 +163,7 @@ test('an application with the same company and title is found, and Progress need
   const match = findApplicationMatch(db, job);
   assert.equal(match?.reason, 'same company and title');
   assert.equal(match?.applied_at, '2026-09-14');
-  assert.throws(() => progressJob(db, job, { nowIso: NOW }), ProgressBlocked);
-  const ok = progressJob(db, job, { reason: 'Different team and a referral', nowIso: NOW });
-  assert.ok(ok.applicationId > 0);
-  assert.equal(count(db, `SELECT COUNT(*) AS n FROM application_events WHERE type = 'duplicate_reason'`), 1);
-  assert.equal((db.prepare('SELECT stage FROM jobs WHERE id = ?').get(job.id) as { stage: string }).stage, 'analysis');
+  assert.equal(count(db, `SELECT COUNT(*) AS n FROM applications WHERE company_key = ? AND title_key = ?`, job.company_key, job.title_key), 1);
   db.close();
 });
 
@@ -176,7 +172,7 @@ test('the application match checks the job link first, then the URL', () => {
   ingest(db, 'digest-with-pay');
   groupNewPostings(db, {}, NOW);
   const job = db.prepare('SELECT id, canonical_url, company_key, title_key FROM jobs ORDER BY id LIMIT 1').get() as { id: number; canonical_url: string; company_key: string; title_key: string };
-  createApplication(db, { company: 'Other Co', title: 'Other Role', source_url: job.canonical_url, status: 'saved' }, 'manual', { nowIso: NOW });
+  createApplication(db, { company: 'Other Co', title: 'Other Role', source_url: job.canonical_url, status: 'applied' }, 'manual', { nowIso: NOW });
   assert.equal(findApplicationMatch(db, job)?.reason, 'same URL');
 
   db.close();

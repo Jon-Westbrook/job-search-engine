@@ -3,6 +3,7 @@ import type { Filter, JobListItem } from '../../shared/types.ts';
 import { SOURCE_CHANNELS } from '../../shared/channels.ts';
 import { arrangementWord, postedText, scoreAnnouncement } from '../format.ts';
 import { RowActions, type Decide } from './RowActions.tsx';
+import { availabilitySignal } from '../availability.ts';
 
 export type SortKey = 'score' | 'target' | 'posted' | 'company' | 'role' | 'source';
 export interface SortState {
@@ -13,12 +14,11 @@ export const SORT_KEYS: SortKey[] = ['score', 'target', 'posted', 'company', 'ro
 const SORT_LABEL: Record<SortKey, string> = { score: 'Score', target: 'Target', posted: 'Posted', company: 'Company', role: 'Role', source: 'Source' };
 
 const VIEW_ACTIONS: Partial<Record<Filter, Decide[]>> = {
-  undecided: ['progress', 'not_interested', 'not_available'],
-  good: ['progress', 'not_interested', 'not_available'],
-  targets: ['progress', 'not_interested', 'not_available'],
-  progressed: ['applied', 'not_available'],
-  not_interested: ['bring_back', 'not_available'],
-  not_available: ['reopen'],
+  undecided: ['not_available', 'applied', 'not_interested'],
+  good: ['not_available', 'applied', 'not_interested'],
+  targets: ['not_available', 'applied', 'not_interested'],
+  not_interested: ['not_available', 'applied', 'not_interested', 'bring_back'],
+  not_available: ['applied', 'not_interested', 'reopen'],
 };
 
 // Highest score and newest first. Text columns start A to Z. Targets come first when sorted by Target.
@@ -136,6 +136,7 @@ export function JobList(props: ListProps) {
                 ))}
                 {job.asked && <span className="tg yel">{job.asked}</span>}
                 <span className="tg">{postedText(job)}</span>
+                <AvailabilityTag job={job} />
               </div>
               <RowActionsForJob job={job} {...row} />
             </article>
@@ -191,6 +192,7 @@ export function JobList(props: ListProps) {
                   ))}
                 </td>
                 <td data-label="Listing">
+                  <AvailabilityTag job={job} />
                   <RowActionsForJob job={job} {...row} />
                 </td>
               </tr>
@@ -200,6 +202,11 @@ export function JobList(props: ListProps) {
       </table>
     </div>
   );
+}
+
+function AvailabilityTag({ job }: { job: JobListItem }) {
+  const signal = availabilitySignal(job);
+  return <span className={`tg availability-${signal.tone}`} title={signal.label} aria-label={`Availability: ${signal.label}`}>{signal.label}</span>;
 }
 
 function SortHeader(props: { label: string; column: SortKey; sort: SortState; onSort: (key: SortKey) => void }) {
@@ -224,10 +231,11 @@ interface RowProps {
   onDecide: (job: JobListItem, action: Decide) => void;
 }
 
-// Not available sits right after Open listing, whichever view the row is in.
+// The same decision order is used in Inbox and Network.
 function orderedActions(view: Filter): Decide[] {
   const actions = VIEW_ACTIONS[view] ?? [];
-  return [...actions.filter((a) => a === 'not_available'), ...actions.filter((a) => a !== 'not_available')];
+  const order: Decide[] = ['not_available', 'applied', 'not_interested', 'bring_back', 'reopen'];
+  return order.filter((a) => actions.includes(a));
 }
 
 function RowActionsForJob(props: RowProps) {

@@ -3,7 +3,7 @@
 import type { SourceChannel } from './channels.ts';
 
 export type Band = 'good' | 'review' | 'low' | 'blocked' | 'unscored';
-export type Filter = 'all' | 'undecided' | 'good' | 'review' | 'progressed' | 'not_interested' | 'not_available' | 'blocked' | 'targets';
+export type Filter = 'all' | 'undecided' | 'good' | 'review' | 'not_interested' | 'not_available' | 'blocked' | 'targets';
 export type Verdict = 'good' | 'maybe' | 'bad';
 export type Confidence = 'high' | 'medium' | 'low';
 export type DirectFilter = 'any' | 'tier1' | 'tier2plus';
@@ -41,10 +41,11 @@ export interface JobListItem {
   blocked: { at: string; reason: string } | null;
   rule_blocked: boolean;
   applied: { date: string | null; reason: string; status: string } | null;
-  in_analysis: { reason: string } | null;
   target: string | null;
   asked: string | null;
   closed: { at: string; reason: string } | null;
+  availability_status: 'unknown' | 'open' | 'closed';
+  availability_checked_at: string | null;
   possible_duplicate: boolean;
   source_count: number;
   first_seen: string;
@@ -55,22 +56,6 @@ export interface JobListItem {
 export interface JobsResponse {
   items: JobListItem[];
   counts: Record<Filter, number>;
-}
-
-// What the owner did with the jobs in each channel and score band. Each job counts once.
-export interface ResultRow {
-  key: string;
-  label: string;
-  undecided: number;
-  progressed: number;
-  not_interested: number;
-  not_available: number;
-  opened: number;
-}
-
-export interface ResultsResponse {
-  by_channel: ResultRow[];
-  by_band: ResultRow[];
 }
 
 export interface FactorRow {
@@ -164,8 +149,9 @@ export interface NetworkJob {
   band: Band;
   posted_at: string | null;
   posted_estimated: boolean;
-  progressed: boolean;
   applied: boolean;
+  availability_status: 'unknown' | 'open' | 'closed';
+  availability_checked_at: string | null;
 }
 
 export interface NetworkRow {
